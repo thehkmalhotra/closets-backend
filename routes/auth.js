@@ -28,7 +28,7 @@ router.post('/verify', async (req, res) => {
   await checkCode(contact.email || contact.phone, req.body.code)
   const user = await User.findOne(contact) || await User.create(contact)
   if (user.status !== 'active') fail(403, 'This account is suspended')
-  setLogin(res, user)
+  await setLogin(res, user)
   res.json(await getStatus(user))
 })
 
@@ -54,9 +54,17 @@ router.post('/contact/verify', login, async (req, res) => {
   res.json(await getStatus(req.user))
 })
 
-router.post('/logout', (req, res) => {
+router.post('/logout', async (req, res) => {
+  const user = await findUser(req)
+  if (user) await User.updateOne({ _id: user._id }, { $pull: { sessions: { sid: req.sid } } })
   clearLogin(res)
   res.json({ message: 'Logged out' })
+})
+
+router.post('/logout-all', login, async (req, res) => {
+  await User.updateOne({ _id: req.userId }, { sessions: [] })
+  clearLogin(res)
+  res.json({ message: 'Logged out on every device' })
 })
 
 async function socialLogin(res, provider, email, id) {
@@ -67,21 +75,28 @@ async function socialLogin(res, provider, email, id) {
   if (user.status !== 'active') fail(403, 'This account is suspended')
   if (id) user[field] = id
   await user.save()
-  setLogin(res, user)
+  await setLogin(res, user)
   return getStatus(user)
 }
 
 router.post('/test/:provider', async (req, res) => {
   const { provider } = req.params
-  if (!isDemo() || !social[provider] || social[provider].isReady()) fail(404, 'Not found')
+  if (!isDemo() || !['google', 'apple'].includes(provider) || social[provider].isReady()) fail(404, 'Not found')
   const { email } = cleanContact(req.body.email)
   if (!email) fail(400, 'Enter a valid email')
   res.json(await socialLogin(res, provider, email))
 })
 
+router.post('/:provider/token', async (req, res) => {
+  const { provider } = req.params
+  if (!['google', 'apple'].includes(provider)) fail(404, 'Not found')
+  const { email, id } = await social[provider].checkToken(String(req.body.idToken))
+  res.json(await socialLogin(res, provider, email, id))
+})
+
 router.get('/:provider', (req, res) => {
   const { provider } = req.params
-  if (!social[provider]) fail(404, 'Not found')
+  if (!['google', 'apple'].includes(provider)) fail(404, 'Not found')
   if (!social[provider].isReady()) return res.redirect(`${process.env.FRONTEND_URL}/${isDemo() ? `testlogin?provider=${provider}` : '?error=1'}`)
   const state = social.makeState()
   res.cookie('state', state, { httpOnly: true, secure: isSecure(), sameSite: isSecure() ? 'none' : 'lax', maxAge: 600000 })

@@ -50,33 +50,40 @@ async function addMovieDetails(entity) {
 }
 
 async function searchBooks(text) {
-  const data = await getJson(`https://openlibrary.org/search.json?limit=8&fields=key,title,author_name,cover_i,first_publish_year,subject&q=${encodeURIComponent(text)}`)
-  return data.docs.map(book => ({
-    kind: 'book', externalId: `openlibrary:${book.key}`, title: book.title, creator: book.author_name?.[0], year: book.first_publish_year,
-    image: book.cover_i ? `https://covers.openlibrary.org/b/id/${book.cover_i}-L.jpg` : undefined,
-    genres: (book.subject || []).slice(0, 4)
+  if (!process.env.GOOGLE_BOOKS_API_KEY) fail(503, 'Add GOOGLE_BOOKS_API_KEY to the backend .env file to search books')
+  const params = new URLSearchParams({ q: text, maxResults: 20, printType: 'books', key: process.env.GOOGLE_BOOKS_API_KEY })
+  const data = await getJson(`https://www.googleapis.com/books/v1/volumes?${params}`)
+  return (data.items || []).filter(book => book.volumeInfo.imageLinks?.thumbnail).map(({ id, volumeInfo }) => ({
+    kind: 'book', externalId: `google:${id}`, title: volumeInfo.title, creator: volumeInfo.authors?.[0], year: volumeInfo.publishedDate?.slice(0, 4),
+    image: volumeInfo.imageLinks.thumbnail.replace('http://', 'https://'), genres: volumeInfo.categories || []
   }))
 }
 
-async function searchPlaces(text) {
-  const data = await getJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=8&q=${encodeURIComponent(text)}`)
-  return data.filter(place => place.name).map(place => ({
-    kind: 'place', externalId: `osm:${place.osm_type}${place.osm_id}`, title: place.name, address: place.display_name,
-    coordinates: [Number(place.lon), Number(place.lat)], genres: [place.type.replaceAll('_', ' ')]
+async function here(url, params) {
+  if (!process.env.HERE_API_KEY) fail(503, 'Add HERE_API_KEY to the backend .env file to search places')
+  return (await getJson(`${url}?${new URLSearchParams({ ...params, apiKey: process.env.HERE_API_KEY })}`)).items || []
+}
+
+async function searchPlaces(text, profile) {
+  if (!profile?.location?.coordinates) fail(400, 'Add your location first')
+  const [lng, lat] = profile.location.coordinates
+  const places = await here('https://discover.search.hereapi.com/v1/discover', { q: text, at: `${lat},${lng}`, limit: 10 })
+  return places.map(place => ({
+    kind: 'place', externalId: `here:${place.id}`, title: place.title, address: place.address.label,
+    coordinates: [place.position.lng, place.position.lat], genres: place.categories?.[0] ? [place.categories[0].name] : []
   }))
 }
 
-const cityName = address => address.suburb || address.city_district || address.neighbourhood || address.city || address.town || address.village || address.county
+const cityName = address => address.district || address.city || address.county
 
-async function findAddress(text) {
-  const data = await getJson(`https://nominatim.openstreetmap.org/search?format=jsonv2&addressdetails=1&limit=1&q=${encodeURIComponent(text)}`)
-  if (!data.length) fail(400, 'We could not find this address')
-  return { city: cityName(data[0].address) || text, coordinates: [Number(data[0].lon), Number(data[0].lat)] }
+async function findAddresses(text) {
+  const places = await here('https://geocode.search.hereapi.com/v1/geocode', { q: text, limit: 5 })
+  return places.map(place => ({ label: place.address.label, city: cityName(place.address), coordinates: [place.position.lng, place.position.lat] }))
 }
 
 async function findCity(lat, lng) {
-  const data = await getJson(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=14&lat=${lat}&lon=${lng}`)
-  return cityName(data.address || {})
+  const [place] = await here('https://revgeocode.search.hereapi.com/v1/revgeocode', { at: `${lat},${lng}`, limit: 1 })
+  return place && cityName(place.address)
 }
 
 async function saveEntity(entity) {
@@ -86,4 +93,4 @@ async function saveEntity(entity) {
 
 const searches = { song: searchSongs, artist: searchArtists, movie: searchMovies, book: searchBooks, place: searchPlaces }
 
-module.exports = { searches, addMovieDetails, saveEntity, findAddress, findCity, getJson }
+module.exports = { searches, addMovieDetails, saveEntity, findAddresses, findCity, getJson }

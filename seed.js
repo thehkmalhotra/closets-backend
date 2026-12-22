@@ -61,7 +61,7 @@ async function seed() {
     const user = await User.create({ email: `${firstName.toLowerCase()}@demo.local`, phone: `+49170000${1000 + i}` })
     const userId = user._id
     await Profile.create({
-      userId, firstName, gender, job, city, height: 162 + i * 2, sexuality: 'Bisexual', intent: i % 2 ? 'Long-term' : 'Open to anything',
+      userId, firstName, gender, job, city, height: 162 + i * 2, sexuality: 'Bisexual', relationshipType: 'Monogamy', visibility: { job: true }, intent: i % 2 ? 'Long-term relationship' : 'Life partner',
       pronouns: { Woman: ['she', 'her'], Man: ['he', 'him'], Nonbinary: ['they', 'them'] }[gender],
       dateOfBirth: new Date(Date.UTC(new Date().getUTCFullYear() - age, 0, 1)),
       location: { type: 'Point', coordinates: [lng + i * 0.008, lat + i * 0.004] }

@@ -16,8 +16,8 @@ const { deleteFile } = require('../utils/r2')
 const { fail } = require('../utils/helpers')
 
 router.get('/', async (req, res) => {
-  const { email, phone, plan, spotifyConnected } = req.user
-  res.json({ email, phone, plan, spotifyConnected, demo: isDemo() })
+  const { email, phone, plan, connectedMusic } = req.user
+  res.json({ email, phone, plan, connectedMusic, demo: isDemo() })
 })
 
 router.put('/plan', async (req, res) => {
@@ -34,7 +34,7 @@ router.delete('/', async (req, res) => {
   const inMatches = { matchId: { $in: matches.map(match => match._id) } }
   const blocks = await ProfileBlock.find({ userId })
   const messages = await Message.find({ ...inMatches, mediaKey: { $exists: true } })
-  const keys = [...blocks.flatMap(block => block.items.map(item => item.mediaKey)), ...messages.map(message => message.mediaKey)]
+  const keys = [...blocks.flatMap(block => block.items.map(item => [item.mediaKey, item.backMediaKey]).flat()), ...messages.map(message => message.mediaKey)]
   await Promise.all(keys.map(deleteFile))
 
   await Message.deleteMany(inMatches)

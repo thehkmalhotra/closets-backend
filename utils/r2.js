@@ -2,11 +2,12 @@ const crypto = require('crypto')
 const multer = require('multer')
 const sharp = require('sharp')
 const { S3Client, PutObjectCommand, DeleteObjectCommand } = require('@aws-sdk/client-s3')
+const removeBackground = require('./cutout')
 const { fail } = require('./helpers')
 
 const r2 = new S3Client({
   region: 'auto',
-  endpoint: process.env.R2_ENDPOINT,
+  endpoint: process.env.R2_ENDPOINT || `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
   forcePathStyle: true,
   credentials: {
     accessKeyId: process.env.R2_ACCESS_KEY_ID || '',
@@ -35,6 +36,17 @@ async function uploadImage(file, folder) {
   return saveFile(image, folder, 'webp', 'image/webp')
 }
 
+async function uploadCutout(file, folder) {
+  let image
+  try {
+    image = await removeBackground(file.buffer)
+  } catch (error) {
+    console.error('Background removal:', error.message)
+    fail(400, 'We could not cut out this photo. Try a clear photo of one item')
+  }
+  return saveFile(image, folder, 'webp', 'image/webp')
+}
+
 async function uploadAudio(file, folder) {
   const type = file.mimetype.split(';')[0]
   if (!audioTypes[type]) fail(400, 'This audio format is not supported')
@@ -46,4 +58,4 @@ async function deleteFile(key) {
   await r2.send(new DeleteObjectCommand({ Bucket: process.env.R2_BUCKET, Key: key })).catch(console.error)
 }
 
-module.exports = { upload, uploadImage, uploadAudio, deleteFile }
+module.exports = { upload, uploadImage, uploadCutout, uploadAudio, deleteFile }

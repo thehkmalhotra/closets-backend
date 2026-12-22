@@ -3,7 +3,7 @@ const jwt = require('jsonwebtoken')
 const ProfileBlock = require('../models/ProfileBlock')
 const Entity = require('../models/Entity')
 const updateCompleteness = require('../utils/completeness')
-const { upload, uploadImage, uploadAudio, deleteFile } = require('../utils/r2')
+const { upload, uploadImage, uploadCutout, uploadAudio, deleteFile } = require('../utils/r2')
 const { styleTags, galleryTags, findTopics, transcribe, readImage } = require('../utils/ai')
 const { saveEntity, getJson, addMovieDetails } = require('../utils/search')
 const { rebuildDeclared } = require('../utils/interests')
@@ -37,7 +37,9 @@ function readTags(value, allowed) {
 }
 
 async function makeItem(type, req) {
-  const { body, file, userId } = req
+  const { body, userId } = req
+  const file = req.files?.file?.[0]
+  const back = req.files?.back?.[0]
 
   if (entityKinds[type]) {
     const entity = await Entity.findById(body.entityId)
@@ -47,7 +49,7 @@ async function makeItem(type, req) {
   }
 
   if (['outfit', 'gallery', 'live'].includes(type)) {
-    if (!file) fail(400, 'Add a photo')
+    if (!file || (type === 'live' && !back)) fail(400, type === 'live' ? 'Take a front and a back photo' : 'Add a photo')
     const item = { text: cleanText(body.text, 200), source: 'upload' }
     if (type === 'live') {
       try {
@@ -60,13 +62,23 @@ async function makeItem(type, req) {
     }
     const allowed = type === 'outfit' ? styleTags : galleryTags
     const found = await readImage(file.buffer, allowed)
-    if (found.unsafe) fail(400, 'This photo breaks our community rules')
+    if (found.unsafe || (back && (await readImage(back.buffer, allowed)).unsafe)) fail(400, 'This photo breaks our community rules')
     if (type !== 'live') {
       item.tags = readTags(body.tags, allowed)
       item.entities = await tagEntities(item.tags)
       item.inferredEntities = await tagEntities(found.tags.filter(tag => !item.tags.includes(tag)))
     }
-    const saved = await uploadImage(file, `users/${userId}/${type}`)
+    const folder = `users/${userId}/${type}`
+    if (type === 'outfit') {
+      const saved = await uploadCutout(file, folder)
+      return { ...item, source: body.source === 'camera' ? 'camera' : 'upload', image: saved.url, mediaKey: saved.key, cutout: true, x: 50, y: 50, size: 45, turn: 0 }
+    }
+    const saved = await uploadImage(file, folder)
+    if (back) {
+      const savedBack = await uploadImage(back, folder)
+      item.backImage = savedBack.url
+      item.backMediaKey = savedBack.key
+    }
     return { ...item, image: saved.url, mediaKey: saved.key }
   }
 
@@ -105,7 +117,7 @@ router.param('type', (req, res, next, type) => {
 async function refresh(req, res) {
   runInBackground(() => rebuildDeclared(req.userId))
   const completeness = await updateCompleteness(req.userId)
-  const block = await ProfileBlock.findOne({ userId: req.userId, type: req.params.type }).select('-items.mediaKey').populate('items.entities items.inferredEntities')
+  const block = await ProfileBlock.findOne({ userId: req.userId, type: req.params.type }).select('-items.mediaKey -items.backMediaKey').populate('items.entities items.inferredEntities')
   res.json({ block, completeness })
 }
 
@@ -115,7 +127,7 @@ router.get('/live/start', (req, res) => {
   res.json({ captureToken: jwt.sign({ capture: String(req.userId) }, process.env.JWT_SECRET, { expiresIn: '2m' }) })
 })
 
-router.post('/:type/items', upload.single('file'), async (req, res) => {
+router.post('/:type/items', upload.fields([{ name: 'file', maxCount: 1 }, { name: 'back', maxCount: 1 }]), async (req, res) => {
   const { type } = req.params
   const block = await ProfileBlock.findOneAndUpdate({ userId: req.userId, type }, {}, { upsert: true, returnDocument: 'after', setDefaultsOnInsert: true })
   if (type !== 'poke' && block.items.length >= (limits[type] || 30)) fail(400, `You can add up to ${limits[type] || 30} items here`)
@@ -125,6 +137,25 @@ router.post('/:type/items', upload.single('file'), async (req, res) => {
   block.items.push(item)
   await block.save()
   await refresh(req, res)
+})
+
+router.put('/outfit/layout', async (req, res) => {
+  const block = await ProfileBlock.findOne({ userId: req.userId, type: 'outfit' })
+  const pieces = req.body.items
+  if (!block || !Array.isArray(pieces)) fail(400, 'Add an outfit piece first')
+  const between = (value, min, max) => Math.max(min, Math.min(max, Number(value) || 0))
+  for (const piece of pieces) {
+    const item = block.items.id(piece?._id)
+    if (!item) continue
+    item.x = between(piece.x, 0, 100)
+    item.y = between(piece.y, 0, 100)
+    item.size = between(piece.size, 10, 100)
+    item.turn = between(piece.turn, -180, 180)
+  }
+  const order = pieces.map(piece => String(piece?._id))
+  block.items = [...block.items].sort((a, b) => order.indexOf(String(a._id)) - order.indexOf(String(b._id)))
+  await block.save()
+  res.json({ message: 'Saved' })
 })
 
 router.put('/:type/items/:itemId', async (req, res) => {
@@ -149,6 +180,7 @@ router.delete('/:type/items/:itemId', async (req, res) => {
   const item = block?.items.id(req.params.itemId)
   if (!item) fail(404, 'Item not found')
   await deleteFile(item.mediaKey)
+  await deleteFile(item.backMediaKey)
   item.deleteOne()
   await block.save()
   await refresh(req, res)
@@ -163,7 +195,7 @@ router.put('/:type', async (req, res) => {
 
 router.delete('/:type', async (req, res) => {
   const block = await ProfileBlock.findOneAndDelete({ userId: req.userId, type: req.params.type })
-  if (block) await Promise.all(block.items.map(item => deleteFile(item.mediaKey)))
+  if (block) await Promise.all(block.items.flatMap(item => [item.mediaKey, item.backMediaKey]).map(deleteFile))
   await refresh(req, res)
 })
 

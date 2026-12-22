@@ -1,4 +1,5 @@
 const router = require('express').Router()
+const Profile = require('../models/Profile')
 const { searches, saveEntity } = require('../utils/search')
 const { fail, cleanText } = require('../utils/helpers')
 
@@ -7,7 +8,7 @@ router.get('/search', async (req, res) => {
   const text = cleanText(req.query.q, 80)
   if (!search || !text) fail(400, 'Type something to search')
   const results = {}
-  for (const entity of await search(text)) results[entity.externalId] = entity
+  for (const entity of await search(text, await Profile.findOne({ userId: req.userId }))) results[entity.externalId] = entity
   res.json(await Promise.all(Object.values(results).map(saveEntity)))
 })
 

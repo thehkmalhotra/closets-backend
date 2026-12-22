@@ -26,10 +26,10 @@ function findTopics(text) {
 }
 
 async function runModel(model, body) {
-  const { CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_AI_TOKEN } = process.env
+  const { R2_ACCOUNT_ID, CLOUDFLARE_AI_TOKEN } = process.env
   if (!CLOUDFLARE_AI_TOKEN) return null
   try {
-    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/ai/run/${model}`, {
+    const res = await fetch(`https://api.cloudflare.com/client/v4/accounts/${R2_ACCOUNT_ID}/ai/run/${model}`, {
       method: 'POST',
       headers: { Authorization: `Bearer ${CLOUDFLARE_AI_TOKEN}` },
       body

@@ -1,4 +1,5 @@
 const ProfileBlock = require('../models/ProfileBlock')
+const { visibility } = require('./options')
 const { getAge, distanceKm } = require('./helpers')
 
 function smallProfile(profile) {
@@ -12,6 +13,12 @@ function cleanBlock(block) {
     items: block.items.map(item => ({
       _id: item._id,
       image: item.image,
+      backImage: item.backImage,
+      cutout: item.cutout,
+      x: item.x,
+      y: item.y,
+      size: item.size,
+      turn: item.turn,
       audio: item.audio,
       prompt: item.prompt,
       text: item.text,
@@ -21,15 +28,17 @@ function cleanBlock(block) {
       platform: item.platform,
       preview: item.preview,
       capturedAt: item.capturedAt,
-      entities: item.entities.map(({ _id, kind, title, creator, image, year, genres }) => ({ _id, kind, title, creator, image, year, genres }))
+      entities: item.entities.map(({ _id, kind, title, creator, image, url, year, genres }) => ({ _id, kind, title, creator, image, url, year, genres }))
     }))
   }
 }
 
 async function publicProfile(profile, viewer) {
-  const person = { ...smallProfile(profile), gender: profile.gender }
-  for (const field of ['lastName', 'pronouns', 'height', 'ethnicity', 'sexuality', 'intent', 'job', 'city']) {
-    if (profile.visibility[field]) person[field] = profile[field]
+  const person = smallProfile(profile)
+  if (profile.visibility.gender) person.genderDetail = profile.genderDetail
+  if (profile.visibility.ethnicity) person.ethnicityDetail = profile.ethnicityDetail
+  for (const field of Object.keys(visibility)) {
+    if (profile.visibility[field]) person[field] = field === 'interestedIn' ? profile.preferences.interestedIn : profile[field]
   }
   if (profile.visibility.city && viewer?.location?.coordinates && profile.location?.coordinates) {
     person.distance = Math.max(1, Math.round(distanceKm(viewer.location.coordinates, profile.location.coordinates)))

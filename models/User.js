@@ -7,7 +7,9 @@ const userSchema = new mongoose.Schema({
   appleId: { type: String, unique: true, sparse: true },
   status: { type: String, enum: ['active', 'suspended'], default: 'active' },
   plan: { type: String, enum: ['free', 'premium'], default: 'free' },
-  spotifyConnected: { type: Boolean, default: false }
+  connectedMusic: [String],
+  musicTokens: { type: { spotify: String, youtube: String, apple: String }, select: false },
+  sessions: { type: [{ _id: false, sid: String, expiresAt: Date }], select: false }
 }, { timestamps: true })
 
 module.exports = mongoose.model('User', userSchema)

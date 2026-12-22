@@ -1,3 +1,4 @@
+const crypto = require('crypto')
 const jwt = require('jsonwebtoken')
 const User = require('../models/User')
 const Profile = require('../models/Profile')
@@ -9,8 +10,11 @@ const isDemo = () => process.env.DEMO_MODE === 'true'
 const isSecure = () => process.env.FRONTEND_URL.startsWith('https')
 const cookieOptions = () => ({ httpOnly: true, sameSite: 'lax', secure: isSecure(), path: '/' })
 
-function setLogin(res, user) {
-  const token = jwt.sign({ id: user._id }, process.env.JWT_SECRET, { expiresIn: '30d' })
+async function setLogin(res, user) {
+  const sid = crypto.randomUUID()
+  const session = { sid, expiresAt: new Date(Date.now() + 30 * 86400000) }
+  await User.updateOne({ _id: user._id }, { $push: { sessions: { $each: [session], $slice: -5 } } })
+  const token = jwt.sign({ id: user._id, sid }, process.env.JWT_SECRET, { expiresIn: '30d' })
   res.cookie('token', token, { ...cookieOptions(), maxAge: 30 * 86400000 })
 }
 
@@ -20,8 +24,10 @@ function clearLogin(res) {
 
 async function findUser(req) {
   try {
-    const { id } = jwt.verify(req.cookies.token, process.env.JWT_SECRET)
-    return id ? await User.findOne({ _id: id, status: 'active' }) : null
+    const { id, sid } = jwt.verify(req.cookies.token, process.env.JWT_SECRET)
+    if (!id || !sid) return null
+    req.sid = sid
+    return await User.findOne({ _id: id, status: 'active', 'sessions.sid': sid })
   } catch {
     return null
   }

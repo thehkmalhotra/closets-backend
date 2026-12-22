@@ -15,6 +15,8 @@ function accepts(viewer, person) {
   if (wants.intents.length && !wants.intents.includes(person.intent)) return false
   if (person.height && (person.height < wants.dealbreakers.minHeight || person.height > wants.dealbreakers.maxHeight)) return false
   if (wants.dealbreakers.sexualities.length && !wants.dealbreakers.sexualities.includes(person.sexuality)) return false
+  if (wants.dealbreakers.relationshipTypes.length && !wants.dealbreakers.relationshipTypes.includes(person.relationshipType)) return false
+  if (wants.dealbreakers.religions.length && !person.religion.some(name => wants.dealbreakers.religions.includes(name))) return false
   return distanceKm(viewer.location.coordinates, person.location.coordinates) <= wants.maxDistance
 }
 

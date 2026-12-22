@@ -10,6 +10,7 @@ const entitySchema = new mongoose.Schema({
   title: { type: String, required: true },
   creator: String,
   image: String,
+  url: String,
   year: String,
   genres: [String],
   address: String,

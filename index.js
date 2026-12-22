@@ -14,7 +14,7 @@ app.use(cookieParser())
 
 app.get('/', (req, res) => res.json({ message: 'Closets API is running' }))
 app.use('/auth', require('./routes/auth'))
-app.use('/spotify', require('./routes/spotify'))
+app.use('/music', require('./routes/music'))
 app.use('/account', auth, require('./routes/account'))
 app.use('/profile', auth, require('./routes/profile'))
 app.use('/blocks', auth, require('./routes/blocks'))
